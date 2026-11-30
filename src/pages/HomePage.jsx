@@ -4,6 +4,16 @@ import '../styles/home.css';
 import lumiPointing from '../assets/images/lumi-icon-04.png';
 import lumiTeacher from '../assets/images/lumi-icon-01.png';
 import Modal from '../components/UI/Modal';
+import { entrarNaSala } from '../services/salaService';
+import { listarAtividades } from '../services/atividadeService';
+
+function contarHistorico() {
+  try {
+    return JSON.parse(localStorage.getItem('lumi_historico_tarefas') || '[]').length;
+  } catch {
+    return 0;
+  }
+}
 
 export default function HomePage() {
   const navigate = useNavigate();
@@ -24,20 +34,24 @@ export default function HomePage() {
   const userName = localStorage.getItem('userName') || 'visitante';
   const isProfessor = userType === 'professor';
 
+  // Professor: quantidade de desafios vem da API; o histórico ainda é o local
   useEffect(() => {
-    const carregarDados = () => {
-      const todas = JSON.parse(localStorage.getItem('lumi_tarefas') || '[]');
-      const historico = JSON.parse(localStorage.getItem('lumi_historico_tarefas') || '[]');
+    if (!isProfessor) return undefined;
 
-      if (isProfessor) {
-        setResumoProfessor({
-          tarefas: todas.length,
-          historico: historico.length,
-        });
-      }
+    let ativo = true;
+    const historico = contarHistorico();
+
+    listarAtividades()
+      .then((lista) => {
+        if (ativo) setResumoProfessor({ tarefas: lista.length, historico });
+      })
+      .catch(() => {
+        if (ativo) setResumoProfessor({ tarefas: 0, historico });
+      });
+
+    return () => {
+      ativo = false;
     };
-
-    carregarDados();
   }, [isProfessor]);
 
   const closeModal = () => {
@@ -72,8 +86,8 @@ export default function HomePage() {
     setShowProfessorTrail((prev) => !prev);
   };
 
-  const handleEntrarSalaPelaHome = () => {
-    const codigo = codigoSala.trim();
+  const handleEntrarSalaPelaHome = async () => {
+    const codigo = codigoSala.trim().toUpperCase();
 
     if (!codigo) {
       setModal({
@@ -84,26 +98,34 @@ export default function HomePage() {
       return;
     }
 
-    const salas = JSON.parse(localStorage.getItem('salas') || '[]');
-    const sala = salas.find((s) => s.codigo === codigo);
+    try {
+      const resp = await entrarNaSala(codigo);
 
-    if (!sala) {
+      const chave = `salasEstudante_${userName}`;
+      let salasAluno = [];
+      try {
+        salasAluno = JSON.parse(localStorage.getItem(chave) || '[]');
+      } catch {
+        salasAluno = [];
+      }
+      // Mantém só o formato novo: { id, nome, codigo }
+      salasAluno = salasAluno.filter((s) => s && typeof s === 'object' && s.id);
+
+      if (!salasAluno.some((s) => s.id === resp.sala.id)) {
+        localStorage.setItem(
+          chave,
+          JSON.stringify([...salasAluno, { id: resp.sala.id, nome: resp.sala.nome, codigo }])
+        );
+      }
+
+      navigate('/tarefas-recebidas', { state: { salaCodigo: codigo } });
+    } catch (err) {
       setModal({
         isOpen: true,
-        title: 'Sala não encontrada',
-        message: 'Verifique o código informado pelo professor e tente novamente.',
+        title: 'Não foi possível entrar na sala',
+        message: err.message,
       });
-      return;
     }
-
-    const chave = `salasEstudante_${userName}`;
-    const salasAluno = JSON.parse(localStorage.getItem(chave) || '[]');
-
-    if (!salasAluno.includes(codigo)) {
-      localStorage.setItem(chave, JSON.stringify([...salasAluno, codigo]));
-    }
-
-    navigate('/tarefas-recebidas', { state: { salaCodigo: codigo } });
   };
 
   return (
@@ -148,7 +170,7 @@ export default function HomePage() {
                     className="trail-subject-btn math-btn"
                     onClick={() => navigate('/trilha/matematica')}
                   >
-                    <span className="trail-subject-icon">🔢</span>
+                    <span className="trail-subject-icon" aria-hidden="true">🔢</span>
                     <div className="trail-subject-info">
                       <strong>Matemática</strong>
                       <span>Explorar trilha</span>
@@ -160,7 +182,7 @@ export default function HomePage() {
                     className="trail-subject-btn portuguese-btn"
                     onClick={() => navigate('/trilha/portugues')}
                   >
-                    <span className="trail-subject-icon">📚</span>
+                    <span className="trail-subject-icon" aria-hidden="true">📚</span>
                     <div className="trail-subject-info">
                       <strong>Língua Portuguesa</strong>
                       <span>Explorar trilha</span>
@@ -200,7 +222,11 @@ export default function HomePage() {
                       type="text"
                       placeholder="Ex: 278492"
                       value={codigoSala}
-                      onChange={(e) => setCodigoSala(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      onChange={(e) =>
+                        setCodigoSala(
+                          e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6)
+                        )
+                      }
                     />
 
                     <button
@@ -294,7 +320,7 @@ export default function HomePage() {
                       className="trail-subject-btn math-btn"
                       onClick={() => navigate('/trilha/matematica')}
                     >
-                      <span className="trail-subject-icon">🔢</span>
+                      <span className="trail-subject-icon" aria-hidden="true">🔢</span>
                       <div className="trail-subject-info">
                         <strong>Matemática</strong>
                         <span>Acessar trilha</span>
@@ -306,7 +332,7 @@ export default function HomePage() {
                       className="trail-subject-btn portuguese-btn"
                       onClick={() => navigate('/trilha/portugues')}
                     >
-                      <span className="trail-subject-icon">📚</span>
+                      <span className="trail-subject-icon" aria-hidden="true">📚</span>
                       <div className="trail-subject-info">
                         <strong>Português</strong>
                         <span>Acessar trilha</span>
